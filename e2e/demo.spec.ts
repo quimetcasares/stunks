@@ -402,7 +402,7 @@ test('la ronda es solo de precio: lo dice junto a la gráfica y no hay volumen n
   await page.goto('/real-or-stunks')
   await expect(page.getByTestId('rs-grafica')).toHaveAttribute('data-volumen', 'no')
   const linea = page.getByTestId('rs-solo-precio')
-  await expect(linea).toContainText('This round is price only.')
+  await expect(linea).toHaveText('This round is price only. Volume is hidden.')
   await expect(linea).toBeInViewport()
   await expect(page.getByTestId('rs-real')).toBeInViewport()
   // Free play: tampoco hay volumen, y al ver la respuesta "Volume" no es una opción.

@@ -8,6 +8,9 @@
 --   3. El apodo solo se puede poner después de terminar una corrida de Ranked (antes bastaba una respuesta de Free).
 --   4. La ronda es solo de precio: demo_servir manda de cada vela apertura, máximo, mínimo y cierre, y nada más. El volumen
 --      se queda guardado en la base y no sale mientras el parámetro mandar_volumen esté en 0.
+--   5. Free Play no revela una gráfica de Ranked que todavía se pueda contestar: las de un día de Ranked entran a Free Play
+--      media hora después de la medianoche de Nueva York, y desde ese mismo momento ya no se acepta la respuesta a una gráfica
+--      de Ranked de ese día que se quedó servida sin contestar.
 
 -- ─── 1. Límite por hora ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -86,11 +89,27 @@ insert into privado.demo_config (clave, valor) values ('tope_corridas_red', 500)
 --   así que esta ronda evalúa solo el comportamiento del precio. Se fija antes de activar el grupo y no se cambia a media ronda.
 insert into privado.demo_config (clave, valor) values ('mandar_volumen', 0);
 
+-- El "día cerrado": la fecha de Nueva York de hace media hora. Un día de Ranked se da por cerrado cuando esta fecha ya lo pasó,
+-- o sea a las 00:30 de Nueva York del día siguiente. La usan demo_servir (qué días de Ranked ya pueden salir en Free Play, que
+-- dice al instante qué era cada gráfica) y demo_responder (hasta cuándo se acepta la respuesta a una gráfica de Ranked ya
+-- servida). Al usar las dos el mismo reloj, lo que Free Play revela ya no se puede contestar en Ranked. La media hora deja
+-- terminar a quien estaba a media gráfica a la medianoche.
+create function privado.demo_dia_cerrado(p_ahora timestamptz default now())
+returns date
+language sql
+stable
+set search_path = ''
+as $$
+  select ((p_ahora at time zone 'America/New_York') - interval '30 minutes')::date;
+$$;
+revoke all on function privado.demo_dia_cerrado(timestamptz) from public, anon, authenticated;
+
 -- La siguiente gráfica del jugador. Igual que antes (ver 20261124180000_demo_real_o_stunks.sql) salvo al empezar una corrida de
 -- Ranked: ahí se revisan, en este orden, el techo global de la hora ('lleno'), el tope de la red y el de la huella de IP ('tope'),
 -- y solo si pasan los tres se cuenta la corrida en cada uno. `huella_n` sigue siendo el número de corrida de la huella de IP.
 -- De las velas guardadas solo salen las claves que se nombran al final (o, h, l, c y, si mandar_volumen = 1, v): cualquier otro
 -- dato por vela que hubiera en la fila se queda en la base.
+-- Free Play sirve la reserva y los días de Ranked ya cerrados (idx_libre, con privado.demo_dia_cerrado): nunca el de hoy ni uno futuro.
 drop function public.demo_servir(text, text, integer, text);
 create function public.demo_servir(
   p_jugador text,
@@ -111,6 +130,7 @@ declare
   hoy date := (now() at time zone 'America/New_York')::date;
   esta_hora timestamptz := date_trunc('hour', now());
   idx integer;
+  idx_libre integer;
   hechas integer;
   pares integer[];
   huella integer;
@@ -129,6 +149,7 @@ begin
     return jsonb_build_object('estado', 'sin-grupo');
   end if;
   idx := hoy - g.inicia;
+  idx_libre := privado.demo_dia_cerrado() - g.inicia;
 
   -- ¿Ya tiene una sin contestar?
   select * into r from privado.demo_rondas
@@ -198,14 +219,14 @@ begin
         where x.jugador = p_jugador and x.modo = 'libre' order by x.servida_en desc limit hechas
       ) t;
     select w.* into v from privado.demo_ventanas w
-      where w.grupo = g.grupo and (w.reto_dia is null or w.reto_dia < idx)
+      where w.grupo = g.grupo and (w.reto_dia is null or w.reto_dia < idx_libre)
         and not exists (select 1 from privado.demo_rondas x where x.jugador = p_jugador and x.ventana_id = w.id)
         and w.par <> all (pares)
       order by random() limit 1;
     if not found then
       -- Sin la regla de las parejas juntas, para no dejar a nadie sin gráfica por eso.
       select w.* into v from privado.demo_ventanas w
-        where w.grupo = g.grupo and (w.reto_dia is null or w.reto_dia < idx)
+        where w.grupo = g.grupo and (w.reto_dia is null or w.reto_dia < idx_libre)
           and not exists (select 1 from privado.demo_rondas x where x.jugador = p_jugador and x.ventana_id = w.id)
         order by random() limit 1;
     end if;
@@ -228,6 +249,51 @@ begin
         else '{}'::jsonb
       end
   );
+end;
+$$;
+
+-- Contestar una ronda. Igual que antes (ver 20261124180000_demo_real_o_stunks.sql) salvo una cosa: una gráfica de Ranked se
+-- contesta mientras su día no esté cerrado (privado.demo_dia_cerrado). Después responde 'no-existe', como cualquier ronda que
+-- no se puede contestar: sus gráficas ya salen en Free Play con la respuesta a la vista. A lo más era una gráfica por corrida
+-- (la que se quedó servida sin contestar), pero era una gráfica de Ranked con la respuesta ya publicada.
+create or replace function public.demo_responder(p_ronda uuid, p_jugador text, p_dijo text, p_min_ms integer)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  r privado.demo_rondas;
+  era text;
+  pasado integer;
+begin
+  if p_dijo not in ('real', 'stunks') then
+    raise exception 'respuesta inválida' using errcode = '22023';
+  end if;
+  select * into r from privado.demo_rondas where ronda = p_ronda and jugador = p_jugador for update;
+  if not found then
+    return jsonb_build_object('estado', 'no-existe');
+  end if;
+  if r.respondida_en is not null then
+    return jsonb_build_object('estado', 'ya');
+  end if;
+  if r.modo = 'reto' and r.reto_fecha < privado.demo_dia_cerrado() then
+    return jsonb_build_object('estado', 'no-existe');
+  end if;
+  pasado := floor(extract(epoch from (now() - r.servida_en)) * 1000)::integer;
+  if r.modo = 'reto' and pasado < p_min_ms then
+    return jsonb_build_object('estado', 'pronto', 'espera_ms', p_min_ms - pasado);
+  end if;
+  select fuente into era from privado.demo_ventanas where id = r.ventana_id;
+  update privado.demo_rondas set respondida_en = now(), dijo = p_dijo, acerto = (p_dijo = era) where ronda = p_ronda;
+  if r.modo = 'libre' then
+    return jsonb_build_object('estado', 'ok', 'acerto', p_dijo = era, 'era', era);
+  end if;
+  -- Ranked: solo "recibida". Con la décima, las 10 juntas.
+  if (select count(*) from privado.demo_rondas where jugador = p_jugador and modo = 'reto' and reto_fecha = r.reto_fecha and respondida_en is not null) >= 10 then
+    return jsonb_build_object('estado', 'ok', 'recibida', true, 'n', r.n, 'revelacion', privado.demo_revelacion(p_jugador, r.reto_fecha));
+  end if;
+  return jsonb_build_object('estado', 'ok', 'recibida', true, 'n', r.n);
 end;
 $$;
 
