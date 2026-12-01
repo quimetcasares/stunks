@@ -63,6 +63,9 @@ export const T = {
   error: 'Something went wrong. Check your connection and try again.',
   retry: 'Try again',
   limit: 'Too many requests from your network. Wait a bit and try again.',
+  // Ronda solo de precio (decisión del 1-dic-2026): el volumen no se manda al navegador. La cifra es nuestra propia medida,
+  // con datos que el modelo no vio (docs/decisiones/0014, nota del 1-dic-2026). Texto propuesto, pendiente de aprobación.
+  priceOnly: 'This round is price only. We hid volume: with it, a simple model tells real from Stunks 95% of the time.',
   footer: 'Real data: public order-book trades from an open blockchain. Made-up data: the Stunks simulator.',
   playNotice: 'By playing you accept the',
   playNoticeLink: 'privacy notice',

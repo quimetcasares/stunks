@@ -8,12 +8,13 @@ export type Modo = 'reto' | 'libre'
 export type Fuente = 'real' | 'stunks'
 export type Pista = 'mechas' | 'volumen' | 'brincos' | 'limpia' | 'nose'
 
+/** Lo que trae cada gráfica. En una ronda solo de precio el servidor no manda el volumen (`v` no viene). */
 export interface Velas {
   o: number[]
   h: number[]
   l: number[]
   c: number[]
-  v: number[]
+  v?: number[]
 }
 export interface Ronda {
   ronda: string

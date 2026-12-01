@@ -3,7 +3,14 @@ import { expect, test } from '@playwright/test'
 // La demo "Real or Stunks?" contra un servidor de mentira (la función demo real no corre en local). Versión publicada.
 test.use({ baseURL: 'http://localhost:5200' })
 
+// Lo que manda el servidor en una ronda solo de precio: apertura, máximo, mínimo y cierre, sin volumen.
 const velas = () => {
+  const { o, h, l, c } = velasConVolumen()
+  return { o, h, l, c }
+}
+
+// Con el volumen (el parámetro del servidor en 1; no es esta ronda).
+const velasConVolumen = () => {
   const o: number[] = []
   const h: number[] = []
   const l: number[] = []
@@ -68,6 +75,10 @@ test('se juega el reto: primera gráfica sin pantalla previa, botones tras el m�
   await expect(page.getByTestId('rs-guardada')).toContainText('Answer locked in.')
   // En Ranked no se dice si acertó ni qué era: ni palabras de veredicto ni de la fuente.
   await expect(page.getByText(/Correct!|Wrong!|That was real ETH|That was simulated/)).toHaveCount(0)
+  // Ronda solo de precio: la gráfica no tiene barras de volumen y "Volume" no está entre las opciones.
+  await expect(page.getByTestId('rs-grafica')).toHaveAttribute('data-volumen', 'no')
+  await expect(page.getByRole('button', { name: 'Volume' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Jumps' })).toBeVisible()
   await page.getByRole('button', { name: 'Wicks' }).click()
   await expect(page.getByTestId('rs-guardada')).toContainText('Thanks!')
   await page.getByTestId('rs-siguiente').click()
@@ -362,4 +373,72 @@ test('"Your data" muestra el identificador de este navegador y se copia', async 
   await expect(page.getByText('To have your data deleted, send this ID to contacto@stunks.app.')).toBeVisible()
   await page.getByTestId('rs-copiar-id').click()
   await expect(page.getByTestId('rs-copiar-id')).toHaveText('Copied!')
+})
+
+// Ronda solo de precio: el servidor no manda el volumen y la página lo dice.
+test('la ronda es solo de precio: lo dice junto a la gráfica y no hay volumen ni en Ranked ni en Free play', async ({ page }) => {
+  const cuerpos: string[] = []
+  await page.route('**/functions/v1/demo/**', async (route) => {
+    const url = new URL(route.request().url())
+    const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
+    const json = (cuerpo: unknown) => {
+      cuerpos.push(JSON.stringify(cuerpo))
+      return route.fulfill({ contentType: 'application/json', headers: h, body: JSON.stringify(cuerpo) })
+    }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
+    if (url.pathname.endsWith('/ronda'))
+      return json({
+        estado: 'ok',
+        ronda: '00000000-0000-4000-8000-000000000001',
+        modo: url.searchParams.get('modo'),
+        n: 1,
+        de: 10,
+        espera_ms: 0,
+        velas: velas(),
+      })
+    if (url.pathname.endsWith('/respuesta')) return json({ acerto: false, era: 'stunks' })
+    return json({ ok: true })
+  })
+  await page.goto('/real-or-stunks')
+  await expect(page.getByTestId('rs-grafica')).toHaveAttribute('data-volumen', 'no')
+  const linea = page.getByTestId('rs-solo-precio')
+  await expect(linea).toContainText('This round is price only.')
+  await expect(linea).toBeInViewport()
+  await expect(page.getByTestId('rs-real')).toBeInViewport()
+  // Free play: tampoco hay volumen, y al ver la respuesta "Volume" no es una opción.
+  await page.getByTestId('rs-modo-libre').click()
+  await expect(page.getByTestId('rs-modo-libre')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('rs-grafica')).toHaveAttribute('data-volumen', 'no')
+  await page.getByTestId('rs-real').click()
+  await expect(page.getByTestId('rs-resultado')).toContainText('What gave it away?')
+  await expect(page.getByRole('button', { name: 'Volume' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Too clean' })).toBeVisible()
+  // El servidor de mentira de estas pruebas manda lo mismo que el de verdad: ninguna gráfica lleva `v`.
+  expect(cuerpos.filter((c) => c.includes('"velas"')).length).toBeGreaterThanOrEqual(2)
+  expect(cuerpos.some((c) => c.includes('"v"'))).toBe(false)
+})
+
+test('si el servidor mandara el volumen (otra ronda), la gráfica lo pinta y "Volume" vuelve a ser opción', async ({ page }) => {
+  await page.route('**/functions/v1/demo/**', async (route) => {
+    const url = new URL(route.request().url())
+    const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
+    const json = (cuerpo: unknown) => route.fulfill({ contentType: 'application/json', headers: h, body: JSON.stringify(cuerpo) })
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
+    if (url.pathname.endsWith('/ronda'))
+      return json({
+        estado: 'ok',
+        ronda: '00000000-0000-4000-8000-000000000001',
+        modo: 'reto',
+        n: 1,
+        de: 10,
+        espera_ms: 0,
+        velas: velasConVolumen(),
+      })
+    if (url.pathname.endsWith('/respuesta')) return json({ recibida: true, n: 1 })
+    return json({ ok: true })
+  })
+  await page.goto('/real-or-stunks')
+  await expect(page.getByTestId('rs-grafica')).toHaveAttribute('data-volumen', 'si')
+  await page.getByTestId('rs-real').click()
+  await expect(page.getByRole('button', { name: 'Volume' })).toBeVisible()
 })

@@ -16,7 +16,8 @@ select gen_random_uuid(), 'prueba', f.fuente, i + 1,
        case when f.fuente = 'real' and i < 150 then i / 5 when f.fuente = 'stunks' and i >= 5 and i < 155 then (i - 5) / 5 end,
        case when f.fuente = 'real' and i < 150 then i % 5 when f.fuente = 'stunks' and i >= 5 and i < 155 then 5 + (i - 5) % 5 end,
        'origen ' || f.fuente || i,
-       jsonb_build_object('marca', f.fuente || i)
+       -- `marca` identifica la ventana dentro de la base; lo que sale al navegador son solo o, h, l, c, así que va también en `o`.
+       jsonb_build_object('marca', f.fuente || i, 'o', jsonb_build_array(f.fuente || i))
 from generate_series(0, 199) i, (values ('real'), ('stunks')) as f (fuente);
 
 select is((select count(*) from privado.demo_ventanas where reto_dia is not null), 300::bigint, 'el horario tiene 300 ventanas');
@@ -120,7 +121,7 @@ select is(
   'otro jugador todavía no tiene nada'
 );
 select is(
-  public.demo_servir('j2', 'reto', 0) -> 'velas' ->> 'marca',
+  public.demo_servir('j2', 'reto', 0) -> 'velas' -> 'o' ->> 0,
   (select velas ->> 'marca' from privado.demo_ventanas where reto_dia = 0 order by md5('j2' || id::text) limit 1),
   'j2 recibe su primera gráfica según su propio orden'
 );

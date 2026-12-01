@@ -1,9 +1,10 @@
 -- Demo "Real or Stunks?": el límite que no escribe cuando el cubo ya se pasó, la limpieza una vez por hora, los topes de corridas
--- por red y global por hora, el apodo solo tras una corrida de Ranked completa y las funciones para borrar datos.
+-- por red y global por hora, el apodo solo tras una corrida de Ranked completa, las funciones para borrar datos y que la
+-- respuesta de una ronda no lleve el volumen.
 -- Corre con `npm run db:probar` (Supabase local); todo se deshace al terminar.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(68);
+select plan(80);
 
 -- ─── Nadie de fuera ejecuta nada ─────────────────────────────────────────────────────────────────────────────────────
 set local role anon;
@@ -153,6 +154,61 @@ select is(public.demo_borrar_jugador('3f2a9d1c-8b7e-4c55-9a0e-1d2c3b4a5f60', 'co
 select is(public.demo_quitar_apodo(' DIEZ '), 1, 'quitar un apodo por su texto, sin importar mayúsculas');
 select is(public.demo_quitar_apodo('Diez'), 0, 'si ya no está, 0');
 select is((select count(*) from privado.demo_rondas where jugador = 'r1'), 10::bigint, 'quitar el apodo no borra las respuestas');
+
+-- ─── La ronda es solo de precio: el volumen no sale ──────────────────────────────────────────────────────────────────
+-- Un grupo aparte con velas completas (y un dato de más por vela, `k`, que tampoco debe salir). Estas pruebas fallan si la
+-- respuesta de demo_servir trae el volumen o cualquier clave que no sea o, h, l, c.
+update privado.demo_grupos set activo = false;
+insert into privado.demo_grupos (grupo, inicia, activo) values ('precio', (now() at time zone 'America/New_York')::date, true);
+insert into privado.demo_ventanas (id, grupo, fuente, par, reto_dia, reto_pos, origen, velas)
+  select gen_random_uuid(), 'precio', case when i < 5 then 'real' else 'stunks' end, i + 1, 0, i, 'o',
+    '{"o": [0, 0.01], "h": [0.02, 0.03], "l": [-0.01, 0], "c": [0.01, 0.02], "v": [0.8, 1.2], "k": [7, 9]}'::jsonb
+  from generate_series(0, 9) i;
+insert into privado.demo_ventanas (id, grupo, fuente, par, origen, velas)
+  select gen_random_uuid(), 'precio', 'stunks', 100 + i, 'o',
+    '{"o": [0, 0.01], "h": [0.02, 0.03], "l": [-0.01, 0], "c": [0.01, 0.02], "v": [0.8, 1.2], "k": [7, 9]}'::jsonb
+  from generate_series(1, 20) i;
+
+select is((select valor from privado.demo_config where clave = 'mandar_volumen'), 0, 'mandar_volumen viene en 0: la ronda es solo de precio');
+select is(
+  (select array_agg(k order by k) from jsonb_object_keys(public.demo_servir('v1', 'reto', 0, 'ip-v1') -> 'velas') k),
+  array['c', 'h', 'l', 'o'],
+  'Ranked: de cada vela salen solo apertura, máximo, mínimo y cierre'
+);
+select is(
+  (select array_agg(k order by k) from jsonb_object_keys(public.demo_servir('v1', 'libre', 0, 'ip-v1') -> 'velas') k),
+  array['c', 'h', 'l', 'o'],
+  'Free play: lo mismo'
+);
+select is(public.demo_servir('v1', 'reto', 0, 'ip-v1') -> 'velas' -> 'c', '[0.01, 0.02]'::jsonb, 'los precios salen tal cual están guardados');
+select ok(public.demo_servir('v1', 'reto', 0, 'ip-v1')::text !~ '0\.8|1\.2', 'Ranked: ningún número del volumen aparece en la respuesta');
+select ok(public.demo_servir('v1', 'libre', 0, 'ip-v1')::text !~ '0\.8|1\.2', 'Free play: tampoco');
+select is(
+  (select array_agg(k order by k) from jsonb_object_keys(public.demo_servir('v1', 'reto', 0, 'ip-v1')) k),
+  array['de', 'espera_ms', 'estado', 'n', 'ronda', 'velas'],
+  'y la respuesta no trae ningún otro campo'
+);
+select is((select count(*) from privado.demo_ventanas where grupo = 'precio' and velas ? 'v'), 30::bigint, 'el volumen sigue guardado en la base: no se borra');
+
+-- Reversible: con el parámetro en 1 vuelve a salir (otra ronda, nunca a media ronda), y lo que no es de las velas sigue sin salir.
+update privado.demo_config set valor = 1 where clave = 'mandar_volumen';
+select is(
+  (select array_agg(k order by k) from jsonb_object_keys(public.demo_servir('v1', 'reto', 0, 'ip-v1') -> 'velas') k),
+  array['c', 'h', 'l', 'o', 'v'],
+  'con mandar_volumen = 1 la respuesta lleva también el volumen'
+);
+select is(public.demo_servir('v1', 'libre', 0, 'ip-v1') -> 'velas' -> 'v', '[0.8, 1.2]'::jsonb, 'tal cual está guardado');
+delete from privado.demo_config where clave = 'mandar_volumen';
+select is(
+  (select array_agg(k order by k) from jsonb_object_keys(public.demo_servir('v1', 'reto', 0, 'ip-v1') -> 'velas') k),
+  array['c', 'h', 'l', 'o'],
+  'si el parámetro falta, tampoco sale: lo seguro es no mandarlo'
+);
+select is(
+  (select array_agg(k order by k) from jsonb_object_keys(public.demo_servir('v2', 'libre', 0, 'ip-v2') -> 'velas') k),
+  array['c', 'h', 'l', 'o'],
+  'ni en Free play'
+);
 
 select * from finish();
 rollback;

@@ -6,6 +6,8 @@
 --   2. Una IPv6 cuenta también por su red (/48): el tope de corridas de Ranked por día se lleva por huella de IP y por red,
 --      y hay un techo global de corridas de Ranked por hora. Los tres son parámetros de privado.demo_config.
 --   3. El apodo solo se puede poner después de terminar una corrida de Ranked (antes bastaba una respuesta de Free).
+--   4. La ronda es solo de precio: demo_servir manda de cada vela apertura, máximo, mínimo y cierre, y nada más. El volumen
+--      se queda guardado en la base y no sale mientras el parámetro mandar_volumen esté en 0.
 
 -- ─── 1. Límite por hora ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -79,9 +81,16 @@ $$;
 --   la base (y cuánto se pueden ensuciar los resultados) en el peor abuso; va muy por encima de un día bueno.
 insert into privado.demo_config (clave, valor) values ('tope_corridas_red', 500), ('tope_corridas_hora', 5000);
 
+-- mandar_volumen: 0 = la respuesta de demo_servir no lleva el volumen de las velas (ronda solo de precio); 1 = lo lleva.
+--   Viene en 0: con el volumen a la vista, una regresión sencilla distingue las dos fuentes mucho mejor que solo con el precio,
+--   así que esta ronda evalúa solo el comportamiento del precio. Se fija antes de activar el grupo y no se cambia a media ronda.
+insert into privado.demo_config (clave, valor) values ('mandar_volumen', 0);
+
 -- La siguiente gráfica del jugador. Igual que antes (ver 20261124180000_demo_real_o_stunks.sql) salvo al empezar una corrida de
 -- Ranked: ahí se revisan, en este orden, el techo global de la hora ('lleno'), el tope de la red y el de la huella de IP ('tope'),
 -- y solo si pasan los tres se cuenta la corrida en cada uno. `huella_n` sigue siendo el número de corrida de la huella de IP.
+-- De las velas guardadas solo salen las claves que se nombran al final (o, h, l, c y, si mandar_volumen = 1, v): cualquier otro
+-- dato por vela que hubiera en la fila se queda en la base.
 drop function public.demo_servir(text, text, integer, text);
 create function public.demo_servir(
   p_jugador text,
@@ -212,7 +221,12 @@ begin
     'n', r.n,
     'de', 10,
     'espera_ms', case when r.modo = 'reto' then greatest(0, p_min_ms - floor(extract(epoch from (now() - r.servida_en)) * 1000)::integer) else 0 end,
-    'velas', v.velas
+    'velas', jsonb_build_object('o', v.velas -> 'o', 'h', v.velas -> 'h', 'l', v.velas -> 'l', 'c', v.velas -> 'c')
+      || case
+        when coalesce((select valor from privado.demo_config where clave = 'mandar_volumen'), 0) = 1 and v.velas ? 'v'
+          then jsonb_build_object('v', v.velas -> 'v')
+        else '{}'::jsonb
+      end
   );
 end;
 $$;

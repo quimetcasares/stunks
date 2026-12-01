@@ -48,6 +48,7 @@ function Pie() {
   }
   return (
     <footer className="rs-pie">
+      <p data-testid="rs-solo-precio">{T.priceOnly}</p>
       <p>{T.footer}</p>
       <p>{T.privacy}</p>
       <p>
@@ -88,6 +89,8 @@ function Pie() {
 }
 
 const PISTAS: Pista[] = ['mechas', 'volumen', 'brincos', 'limpia', 'nose']
+/** Las pistas que se ofrecen para una gráfica: sin barras de volumen a la vista, "Volume" no es una opción. */
+const pistasDe = (r: Ronda): Pista[] => (r.velas.v ? PISTAS : PISTAS.filter((p) => p !== 'volumen'))
 
 /** Fecha de hoy en Nueva York: el reto cambia a medianoche de allá. Solo sirve para guardar tus resultados de hoy. */
 const hoyNY = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
@@ -362,7 +365,7 @@ export default function RealOStunks() {
           <p className="rs-pregunta">{fase.pista === 'enviada' ? T.thanks : T.whatGaveItAway}</p>
           {fase.pista !== 'enviada' && (
             <div className="rs-pistas">
-              {PISTAS.map((p) => (
+              {pistasDe(fase.r).map((p) => (
                 <button
                   type="button"
                   key={p}
@@ -388,7 +391,7 @@ export default function RealOStunks() {
           <p className="rs-pregunta">{fase.pista === 'enviada' ? T.thanks : T.whatMadeYouDecide}</p>
           {fase.pista !== 'enviada' && (
             <div className="rs-pistas">
-              {PISTAS.map((p) => (
+              {pistasDe(fase.r).map((p) => (
                 <button
                   type="button"
                   key={p}
