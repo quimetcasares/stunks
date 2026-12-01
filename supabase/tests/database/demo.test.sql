@@ -30,10 +30,10 @@ select throws_ok($$select public.demo_responder(gen_random_uuid(), 'j1', 'real',
 reset role;
 set local role authenticated;
 select throws_ok('select * from privado.demo_rondas', '42501', null, 'una cuenta no lee las rondas');
-select throws_ok($$select public.demo_limite('x', 10)$$, '42501', null, 'una cuenta no usa el límite');
+select throws_ok($$select public.demo_limites(array['x'], array[10])$$, '42501', null, 'una cuenta no usa el límite');
 reset role;
 set local role service_role;
-select lives_ok($$select public.demo_limite('hash', 5)$$, 'la llave de servicio sí ejecuta las funciones');
+select lives_ok($$select public.demo_limites(array['hash'], array[5])$$, 'la llave de servicio sí ejecuta las funciones');
 reset role;
 
 -- ─── Reto del día ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -172,10 +172,10 @@ delete from privado.demo_ventanas where reto_dia is null;
 select is(public.demo_servir('j4', 'libre', 0) ->> 'estado', 'agotado', 'sin ventanas libres se dice agotado, sin error');
 
 -- ─── Límite por IP ───────────────────────────────────────────────────────────────────────────────────────────────────
-select is(public.demo_limite('ip1', 2), true, 'primera llamada dentro del límite');
-select is(public.demo_limite('ip1', 2), true, 'segunda dentro');
-select is(public.demo_limite('ip1', 2), false, 'la tercera se pasa');
-select is(public.demo_limite('ip2', 2), true, 'otra IP cuenta aparte');
+select is(public.demo_limites(array['ip1'], array[2]), 0, 'primera llamada dentro del límite');
+select is(public.demo_limites(array['ip1'], array[2]), 0, 'segunda dentro');
+select is(public.demo_limites(array['ip1'], array[2]), 1, 'la tercera se pasa');
+select is(public.demo_limites(array['ip2'], array[2]), 0, 'otra IP cuenta aparte');
 
 -- ─── Tope de corridas de Ranked por huella de IP (parámetro) ──────────────────────────────────────────────────────────
 update privado.demo_config set valor = 2 where clave = 'tope_corridas_ip';
@@ -194,14 +194,14 @@ select isnt(public.demo_servir('t5', 'libre', 0, 'ipA') ->> 'estado', 'tope', 'F
 update privado.demo_config set valor = 0 where clave = 'tope_corridas_ip';
 select is(public.demo_servir('t3', 'reto', 0, 'ipA') ->> 'estado', 'ok', 'con tope 0 no hay tope');
 
--- ─── El hash de IP no dura más de un día (se borra en cada llamada) ───────────────────────────────────────────────────
+-- ─── El hash de IP no dura más de un día (lo borra la primera llamada de cada hora; el detalle, en demo_costo.test.sql) ─
 insert into privado.demo_limite (ip_hash, hora, cuenta)
   values ('viejo', date_trunc('hour', now()) - interval '30 hours', 5), ('reciente', date_trunc('hour', now()) - interval '10 hours', 5);
-select public.demo_limite('otra', 5);
-select is((select count(*) from privado.demo_limite where ip_hash = 'viejo'), 0::bigint, 'el hash de más de 24 horas se borra en la siguiente llamada');
-select is((select count(*) from privado.demo_limite where ip_hash = 'reciente'), 1::bigint, 'y el de 10 horas se queda');
 insert into privado.demo_corridas_ip (ip_hash, desde, corridas) values ('vieja', now() - interval '30 hours', 3);
-select public.demo_servir('t9', 'reto', 0, 'ipC');
+update privado.demo_limpieza set hora = date_trunc('hour', now()) - interval '1 hour';
+select public.demo_limites(array['otra'], array[5]);
+select is((select count(*) from privado.demo_limite where ip_hash = 'viejo'), 0::bigint, 'el hash de más de 24 horas se borra con la primera llamada de la hora');
+select is((select count(*) from privado.demo_limite where ip_hash = 'reciente'), 1::bigint, 'y el de 10 horas se queda');
 select is((select count(*) from privado.demo_corridas_ip where ip_hash = 'vieja'), 0::bigint, 'el conteo de corridas de más de 24 horas también se borra');
 
 set local role anon;

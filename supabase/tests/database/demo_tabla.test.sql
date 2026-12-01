@@ -37,10 +37,10 @@ select is(public.demo_apodo('j2', 'ana'), 'ocupado', 'no se repite aunque cambie
 select is(public.demo_apodo('j2', 'a'), 'invalido', 'muy corto no vale');
 select is(public.demo_apodo('j2', 'tiene  dos espacios'), 'invalido', 'dos espacios seguidos no valen');
 select is(public.demo_apodo('j2', 'Stunks'), 'prohibido', 'los nombres reservados no valen');
-select is(public.demo_apodo('nuevo', 'Beto'), 'sin-rondas', 'sin rondas contestadas no se reserva un nombre');
+select is(public.demo_apodo('nuevo', 'Beto'), 'sin-rondas', 'sin una corrida de Ranked completa no se reserva un nombre');
 select is(public.demo_apodo('j2', 'Beto'), 'ok', 'otro apodo válido');
-select is(public.demo_apodo('j3', 'Cris'), 'ok', 'j3 también');
-select is(public.demo_apodo('j4', 'Dan'), 'ok', 'quien solo jugó Free también puede poner apodo');
+select is(public.demo_apodo('j3', 'Cris'), 'sin-rondas', 'con una corrida de Ranked sin terminar todavía no se puede');
+select is(public.demo_apodo('j4', 'Dan'), 'sin-rondas', 'quien solo jugó Free no puede poner apodo');
 
 -- Marcador: solo Ranked
 select is((public.demo_agregado('j1') -> 'comun' ->> 'total')::int, 60, 'el marcador cuenta solo Ranked de corridas completas (ni las 20 de Free ni las 3 de la corrida sin terminar de j3)');
