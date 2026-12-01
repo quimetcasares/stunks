@@ -6,6 +6,7 @@ import {
   ErrorDemo,
   enviarPista,
   type Fuente,
+  jugador,
   type Modo,
   type Pista,
   pedirRonda,
@@ -18,7 +19,7 @@ import { GraficaVelas } from './GraficaVelas'
 import { T } from './textos'
 import './demo.css'
 
-type Vacio = 'sin-grupo' | 'sin-reto' | 'terminado' | 'agotado' | 'tope'
+type Vacio = 'sin-grupo' | 'sin-reto' | 'terminado' | 'agotado' | 'tope' | 'lleno'
 type Fase =
   | { t: 'cargando' }
   | { t: 'error'; codigo: string }
@@ -28,6 +29,63 @@ type Fase =
   // Ranked: la respuesta quedó guardada, pero no se dice si acertó hasta la décima.
   | { t: 'guardada'; r: Ronda; pista: Pista | 'enviada' | null }
   | { t: 'puntaje' }
+
+const AVISO_DEMO = '/privacidad#demo-en'
+
+/** Pie con el aviso corto y "Your data": enseña el identificador de este navegador para pedir el borrado. */
+function Pie() {
+  const [abierto, setAbierto] = useState(false)
+  const [copiado, setCopiado] = useState(false)
+  const id = abierto ? jugador() : ''
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(id)
+      setCopiado(true)
+      setTimeout(() => setCopiado(false), 2000)
+    } catch {
+      // Sin portapapeles: el identificador sigue a la vista para seleccionarlo.
+    }
+  }
+  return (
+    <footer className="rs-pie">
+      <p>{T.footer}</p>
+      <p>{T.privacy}</p>
+      <p>
+        <a href={AVISO_DEMO} target="_blank" rel="noopener">
+          {T.privacyLink}
+        </a>
+        {' · '}
+        <button
+          type="button"
+          className="rs-enlace"
+          aria-expanded={abierto}
+          aria-controls="rs-tus-datos"
+          onClick={() => setAbierto(!abierto)}
+          data-testid="rs-tus-datos"
+        >
+          {T.yourData}
+        </button>
+        {' · '}
+        <a href="/">{T.about}</a>
+      </p>
+      {abierto && (
+        <div className="rs-datos" id="rs-tus-datos">
+          <p className="rs-id-fila">
+            <code className="rs-id" data-testid="rs-id">
+              {id}
+            </code>
+            <button type="button" className="rs-copiar" onClick={() => void copiar()} data-testid="rs-copiar-id">
+              {copiado ? T.idCopied : T.copyId}
+            </button>
+          </p>
+          <p>
+            {T.deleteData} <a href="mailto:contacto@stunks.app">contacto@stunks.app</a>.
+          </p>
+        </div>
+      )}
+    </footer>
+  )
+}
 
 const PISTAS: Pista[] = ['mechas', 'volumen', 'brincos', 'limpia', 'nose']
 
@@ -239,7 +297,9 @@ export default function RealOStunks() {
                     ? T.alreadyPlayed
                     : fase.estado === 'tope'
                       ? T.rankedCap
-                      : T.soldOut}
+                      : fase.estado === 'lleno'
+                        ? T.rankedFull
+                        : T.soldOut}
             </p>
             {fase.estado !== 'sin-grupo' && fase.estado !== 'agotado' && (
               <button type="button" className="rs-prim" onClick={() => cambiarModo('libre')}>
@@ -267,6 +327,13 @@ export default function RealOStunks() {
           style={{ '--ms': `${fase.espera}ms` } as React.CSSProperties}
           data-testid="rs-botones"
         >
+          <p className="rs-aviso-jugar" data-testid="rs-aviso-jugar">
+            {T.playNotice}{' '}
+            <a href={AVISO_DEMO} target="_blank" rel="noopener">
+              {T.playNoticeLink}
+            </a>
+            {T.playNoticeAge}
+          </p>
           <button
             type="button"
             className="rs-boton rs-real"
@@ -340,13 +407,7 @@ export default function RealOStunks() {
         </div>
       )}
 
-      <footer className="rs-pie">
-        <p>{T.footer}</p>
-        <p>{T.privacy}</p>
-        <p>
-          <a href="/privacidad">{T.privacyLink}</a> · <a href="/">{T.about}</a>
-        </p>
-      </footer>
+      <Pie />
     </div>
   )
 }

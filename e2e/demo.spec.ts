@@ -202,7 +202,7 @@ test('antes de contestar, la página no muestra ni guarda la verdad aunque el se
     () => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie,
   )
   expect(guardado).not.toContain('MARCA-DE-VERDAD')
-  // Solo se guarda el uuid anónimo del jugador.
+  // Solo se guarda el uuid seudónimo del jugador.
   expect(Object.keys(JSON.parse(await page.evaluate(() => JSON.stringify({ ...localStorage }))))).toEqual(['stunks.demo.jugador'])
 })
 
@@ -289,4 +289,77 @@ test('si la huella de IP ya llegó al tope de corridas de Ranked, lo dice y ofre
   await page.goto('/real-or-stunks')
   await expect(page.getByText('Too many Ranked runs have started from your network today')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Try Free Play' })).toBeVisible()
+})
+
+test('si Ranked llegó a su techo de corridas de la hora, lo dice y ofrece Free play', async ({ page }) => {
+  await page.route('**/functions/v1/demo/**', async (route) => {
+    const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
+    return route.fulfill({ contentType: 'application/json', headers: h, body: JSON.stringify({ estado: 'lleno' }) })
+  })
+  await page.goto('/real-or-stunks')
+  await expect(page.getByText('Ranked is packed right now')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try Free Play' })).toBeVisible()
+})
+
+// Aviso de privacidad de la demo: enlace antes de la primera respuesta, pie nuevo y "Your data".
+const servidorDeMentira = async (page: import('@playwright/test').Page) =>
+  page.route('**/functions/v1/demo/**', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' },
+      body: JSON.stringify({
+        estado: 'ok',
+        ronda: '00000000-0000-4000-8000-000000000001',
+        modo: 'reto',
+        n: 1,
+        de: 10,
+        espera_ms: 0,
+        velas: velas(),
+      }),
+    }),
+  )
+
+test('el enlace al aviso junto a los botones está a la vista con la primera gráfica, sin desplazar', async ({ page }) => {
+  await servidorDeMentira(page)
+  await page.goto('/real-or-stunks')
+  await expect(page.getByTestId('rs-grafica')).toBeVisible()
+  const linea = page.getByTestId('rs-aviso-jugar')
+  await expect(linea).toContainText('By playing you accept the privacy notice · 18+')
+  const enlace = linea.getByRole('link', { name: 'privacy notice' })
+  await expect(enlace).toBeInViewport()
+  await expect(enlace).toHaveAttribute('href', '/privacidad#demo-en')
+  await expect(enlace).toHaveAttribute('target', '_blank')
+  await expect(enlace).toHaveAttribute('rel', 'noopener')
+  // No empuja los botones fuera de la pantalla.
+  await expect(page.getByTestId('rs-real')).toBeInViewport()
+  await expect(page.getByTestId('rs-stunks')).toBeInViewport()
+})
+
+test('el pie ya no dice "never save" ni "anonymous" y sí "pseudonymous"', async ({ page }) => {
+  await servidorDeMentira(page)
+  await page.goto('/real-or-stunks')
+  const pie = page.locator('footer.rs-pie')
+  await expect(pie).toContainText('pseudonymous')
+  await expect(pie).not.toContainText(/never save/i)
+  await expect(pie).not.toContainText(/anonymous/i)
+  await expect(pie.getByRole('link', { name: 'Privacy notice' })).toHaveAttribute('href', '/privacidad#demo-en')
+})
+
+test('"Your data" muestra el identificador de este navegador y se copia', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined)
+  await servidorDeMentira(page)
+  await page.goto('/real-or-stunks')
+  await expect(page.getByTestId('rs-grafica')).toBeVisible()
+  const boton = page.getByTestId('rs-tus-datos')
+  await expect(boton).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByTestId('rs-id')).toHaveCount(0)
+  await boton.click()
+  await expect(boton).toHaveAttribute('aria-expanded', 'true')
+  const id = await page.getByTestId('rs-id').textContent()
+  expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+  expect(id).toBe(await page.evaluate(() => localStorage.getItem('stunks.demo.jugador')))
+  await expect(page.getByText('To have your data deleted, send this ID to contacto@stunks.app.')).toBeVisible()
+  await page.getByTestId('rs-copiar-id').click()
+  await expect(page.getByTestId('rs-copiar-id')).toHaveText('Copied!')
 })

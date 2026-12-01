@@ -31,7 +31,7 @@ export interface Revelacion {
   era: Fuente
 }
 export type SinRonda =
-  | { estado: 'sin-grupo' | 'sin-reto' | 'agotado' | 'tope' }
+  | { estado: 'sin-grupo' | 'sin-reto' | 'agotado' | 'tope' | 'lleno' }
   | { estado: 'terminado'; revelacion?: Revelacion[] }
 /** Free play: acerto y era al instante. Ranked: solo "recibida", y con la décima las 10 juntas. */
 export type Respuesta = { acerto: boolean; era: Fuente } | { recibida: true; n: number; revelacion?: Revelacion[] }
