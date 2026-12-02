@@ -8,12 +8,13 @@ export type Modo = 'reto' | 'libre'
 export type Fuente = 'real' | 'stunks'
 export type Pista = 'mechas' | 'volumen' | 'brincos' | 'limpia' | 'nose'
 
+/** Lo que trae cada gráfica. En una ronda solo de precio el servidor no manda el volumen (`v` no viene). */
 export interface Velas {
   o: number[]
   h: number[]
   l: number[]
   c: number[]
-  v: number[]
+  v?: number[]
 }
 export interface Ronda {
   ronda: string
@@ -31,7 +32,7 @@ export interface Revelacion {
   era: Fuente
 }
 export type SinRonda =
-  | { estado: 'sin-grupo' | 'sin-reto' | 'agotado' | 'tope' }
+  | { estado: 'sin-grupo' | 'sin-reto' | 'agotado' | 'tope' | 'lleno' }
   | { estado: 'terminado'; revelacion?: Revelacion[] }
 /** Free play: acerto y era al instante. Ranked: solo "recibida", y con la décima las 10 juntas. */
 export type Respuesta = { acerto: boolean; era: Fuente } | { recibida: true; n: number; revelacion?: Revelacion[] }

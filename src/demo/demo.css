@@ -7,7 +7,7 @@
   color: var(--text);
   max-width: 640px;
   margin: 0 auto;
-  padding-bottom: calc(150px + env(safe-area-inset-bottom));
+  padding-bottom: calc(176px + env(safe-area-inset-bottom));
 }
 .rs-top {
   display: flex;
@@ -63,7 +63,19 @@
   grid-template-columns: 1fr 1fr;
   gap: 12px;
   padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
-  background: linear-gradient(to top, var(--bg) 70%, transparent);
+  background: var(--bg);
+}
+.rs-aviso-jugar {
+  grid-column: 1 / -1;
+  margin: 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.rs-aviso-jugar a {
+  color: var(--muted);
+  text-decoration: underline;
 }
 .rs-boton {
   min-height: 72px;
@@ -189,6 +201,47 @@
 }
 .rs-pie p {
   margin: 4px 0;
+}
+.rs-pie a,
+.rs-enlace {
+  color: var(--muted);
+  text-decoration: underline;
+}
+.rs-enlace {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.rs-datos {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.rs-id-fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rs-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--text);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.rs-copiar {
+  padding: 4px 10px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
 }
 @media (min-width: 700px) {
   .rs-grafica {

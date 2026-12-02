@@ -1,5 +1,6 @@
 // La gráfica de la demo: 60 velas, sin ejes, sin fechas, sin niveles de precio y sin cruz. Dibuja lo mismo para las dos
-// fuentes: no sabe cuál es cuál. El tiempo es "de mentira" (1_000_000 + i * 300) y el volumen es relativo.
+// fuentes: no sabe cuál es cuál. El tiempo es "de mentira" (1_000_000 + i * 300). Si la ronda es solo de precio el servidor
+// no manda el volumen: entonces no hay barras y las velas usan toda la altura. Si lo manda, es relativo.
 import { CandlestickSeries, ColorType, CrosshairMode, createChart, HistogramSeries, type UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useRef } from 'react'
 import type { Velas } from './api'
@@ -34,14 +35,25 @@ export function GraficaVelas({ velas }: { velas: Velas }) {
       priceLineVisible: false,
       lastValueVisible: false,
     })
-    const vol = c.addSeries(HistogramSeries, { priceScaleId: '', priceLineVisible: false, lastValueVisible: false })
-    vol.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } })
     const t = (i: number) => (1_000_000 + i * 300) as UTCTimestamp
     serie.setData(velas.o.map((o, i) => ({ time: t(i), open: o, high: velas.h[i], low: velas.l[i], close: velas.c[i] })))
-    vol.setData(velas.v.map((v, i) => ({ time: t(i), value: v, color: velas.c[i] >= velas.o[i] ? `${SUBE}66` : `${BAJA}66` })))
+    if (velas.v) {
+      const vol = c.addSeries(HistogramSeries, { priceScaleId: '', priceLineVisible: false, lastValueVisible: false })
+      vol.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } })
+      vol.setData(velas.v.map((v, i) => ({ time: t(i), value: v, color: velas.c[i] >= velas.o[i] ? `${SUBE}66` : `${BAJA}66` })))
+    }
     c.timeScale().fitContent()
     return () => c.remove()
   }, [velas])
 
-  return <div ref={ref} className="rs-grafica" role="img" aria-label={T.chartLabel} data-testid="rs-grafica" />
+  return (
+    <div
+      ref={ref}
+      className="rs-grafica"
+      role="img"
+      aria-label={T.chartLabel}
+      data-testid="rs-grafica"
+      data-volumen={velas.v ? 'si' : 'no'}
+    />
+  )
 }
